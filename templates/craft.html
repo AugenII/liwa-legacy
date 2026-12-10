@@ -1,0 +1,37 @@
+{% extends "base.html" %}
+{% block title %}{{ product.name }} · Liwa Legacy{% endblock %}
+{% block main %}
+<div class="layout">
+  <section>
+    <p class="meta">Fictional maker · Artisan A · Liwa</p>
+    <h1>{{ product.name }}</h1>
+    <p class="lede">{{ product.description }}</p>
+    <div class="mark" aria-hidden="true">
+      {% for _ in range(18) %}<i></i>{% endfor %}
+    </div>
+    <p class="caption">Abstract fiber mark drawn for this demo. Not a traditional pattern and not a photograph.</p>
+  </section>
+  <section class="panel">
+    <h2>Maker-approved dyes</h2>
+    <ul class="swatches">
+      {% for option in options %}
+      <li><span class="chip {{ option }}"></span>{{ option }}</li>
+      {% endfor %}
+    </ul>
+    <p class="meta">About {{ remaining }} units remain in the synthetic batch. A larger request can still be sent. It is not reserved until you accept a current quote.</p>
+    {% if current_user and current_user.role == 'visitor' %}
+    <a class="button" href="{{ url_for('request_page') }}">Request this craft</a>
+    {% elif not current_user %}
+    <a class="button" href="{{ url_for('login') }}">Sign in to request</a>
+    {% endif %}
+    {% if mine %}
+    <h2>Your requests</h2>
+    <ul class="history">
+      {% for item in mine %}
+      <li><a href="{{ url_for('commission', commission_id=item.id) }}">{{ item.quantity }} · {{ item.option_value }} · {{ item.status }}</a></li>
+      {% endfor %}
+    </ul>
+    {% endif %}
+  </section>
+</div>
+{% endblock %}

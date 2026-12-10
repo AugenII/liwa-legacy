@@ -1,0 +1,43 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{% block title %}Liwa Legacy{% endblock %}</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+</head>
+<body>
+  <p class="banner">Synthetic demonstration — not a real artisan, order, payment, or income</p>
+  <div class="loom">
+    <aside class="rail">
+      <p class="rail-word">Liwa</p>
+      <p class="rail-sub">Legacy</p>
+    </aside>
+    <div class="sheet">
+      <header class="top">
+        <p class="kicker">Synthetic ledger · not a real order</p>
+        <nav class="nav">
+          <a href="{{ url_for('craft') }}">Craft</a>
+          {% if current_user and current_user.role == 'artisan' %}
+          <a href="{{ url_for('dashboard') }}">Dashboard</a>
+          {% endif %}
+          {% if current_user and current_user.role == 'visitor' %}
+          <a href="{{ url_for('request_page') }}">Request</a>
+          {% endif %}
+          {% if current_user %}
+          <form method="post" action="{{ url_for('logout') }}">
+            <input type="hidden" name="csrf" value="{{ csrf }}">
+            <button class="quiet" type="submit">Sign out</button>
+          </form>
+          {% else %}
+          <a href="{{ url_for('login') }}">Sign in</a>
+          {% endif %}
+        </nav>
+      </header>
+      <main>
+        {% block main %}{% endblock %}
+      </main>
+    </div>
+  </div>
+</body>
+</html>

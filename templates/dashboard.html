@@ -1,0 +1,56 @@
+{% extends "base.html" %}
+{% block title %}Evidence · Liwa Legacy{% endblock %}
+{% block main %}
+<p class="meta">Maker evidence · fictional Artisan A</p>
+<h1>Case ledger</h1>
+<p class="lede">Inquiry, quote, acceptance, payment, and fulfillment stay in separate columns. A quote is not revenue. Acceptance in this demo is simulated.</p>
+<div class="tally">
+  <p><strong>{{ batch.capacity }}</strong><span>Capacity</span></p>
+  <p><strong>{{ batch.committed_quantity }}</strong><span>Reserved</span></p>
+  <p><strong>{{ remaining }}</strong><span>Remaining</span></p>
+</div>
+<table class="ledger">
+  <thead>
+    <tr>
+      <th>Case</th>
+      <th>Inquiry</th>
+      <th>Quote</th>
+      <th>Acceptance</th>
+      <th>Payment</th>
+      <th>Fulfillment</th>
+    </tr>
+  </thead>
+  <tbody>
+    {% for report in reports %}
+    <tr>
+      <td>
+        <a href="{{ url_for('commission', commission_id=report.commission_id) }}">{{ report.commission_id }}</a>
+        {{ report.buyer }}<br>
+        <span class="meta">{{ report.origin }} · {{ report.option }}</span>
+      </td>
+      <td>{{ report.inquiry_quantity }} units</td>
+      <td>
+        {% if report.current_quote_total_fils %}
+        V{{ report.current_quote_version }} · {{ report.current_quote_total_fils }} fils
+        {% else %}
+        none
+        {% endif %}
+      </td>
+      <td>
+        {% if report.accepted and report.acceptance_total_fils %}
+        {{ report.acceptance_total_fils }} fils, simulated
+        {% elif report.accepted %}
+        reserved, simulated
+        {% else %}
+        none
+        {% endif %}
+      </td>
+      <td>{{ report.payment if report.payment else "none" }}</td>
+      <td>{{ report.fulfillment if report.fulfillment else "none" }}</td>
+    </tr>
+    {% endfor %}
+  </tbody>
+</table>
+<p class="legend">Inquiry is demand only. A quote is a proposal, not revenue. Acceptance here is simulated. Payment and fulfillment stay none. No income is claimed.</p>
+<p class="meta">{{ consent_note }}</p>
+{% endblock %}

@@ -1,0 +1,29 @@
+{% extends "base.html" %}
+{% block title %}Sign in · Liwa Legacy{% endblock %}
+{% block main %}
+<div class="layout">
+  <section>
+    <h1>Sign the demo ledger</h1>
+    <p class="lede">Two fictional accounts. The word demo is the password, printed here because it is not a secret.</p>
+    <div class="mark" aria-hidden="true">
+      {% for _ in range(18) %}<i></i>{% endfor %}
+    </div>
+    <p class="caption">Abstract fiber mark drawn for this demo. Not a traditional pattern.</p>
+  </section>
+  <section class="panel">
+    {% if error %}<p class="alert" role="alert">{{ error }}</p>{% endif %}
+    <dl class="cred">
+      <dt>Visitor</dt><dd>visitor / demo</dd>
+      <dt>Maker</dt><dd>maker / demo</dd>
+    </dl>
+    <form method="post" action="{{ url_for('login') }}">
+      <input type="hidden" name="csrf" value="{{ csrf }}">
+      <label for="username">Username</label>
+      <input id="username" name="username" autocomplete="off" required>
+      <label for="password">Password</label>
+      <input id="password" name="password" type="text" value="demo" autocomplete="off" required>
+      <button type="submit">Enter</button>
+    </form>
+  </section>
+</div>
+{% endblock %}
