@@ -20,6 +20,7 @@ from app import (
     create_app,
     evidence,
     init_db,
+    inquiry_fallback,
     issue_quote,
     record_external_outcome,
     remaining_capacity,
@@ -861,3 +862,116 @@ def test_motion_respects_reduced_motion():
     assert "prefers-reduced-motion" in css
     assert ".mark i" in css
     assert ".weave" in css
+
+
+def test_draft_without_a_key_does_not_open_a_socket(monkeypatch):
+    monkeypatch.delenv("AI_API_KEY", raising=False)
+
+    def explode(*_args, **_kwargs):
+        raise AssertionError("network")
+
+    monkeypatch.setattr("ai_draft.urllib.request.urlopen", explode)
+    from ai_draft import BANNED_INQUIRY, INQUIRY_SYSTEM, draft_text
+
+    text = draft_text(
+        system=INQUIRY_SYSTEM,
+        facts="quantity=3\noption=madder",
+        fallback=inquiry_fallback(3, "madder"),
+        required_bits=("3", "madder"),
+        banned_phrases=BANNED_INQUIRY,
+    )
+    assert text == (
+        "Please quote 3 madder pouches. "
+        "This is an inquiry. Nothing is reserved until I accept a quote the maker issues."
+    )
+
+
+def test_draft_discards_a_price_and_keeps_a_clean_reply(monkeypatch):
+    from ai_draft import BANNED_INQUIRY, INQUIRY_SYSTEM, draft_text
+
+    class Fake:
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *_args):
+            return False
+
+        def __init__(self, payload):
+            self.payload = payload
+
+        def read(self):
+            return self.payload
+
+    replies = iter(
+        [
+            b'{"choices":[{"message":{"content":"Please quote 3 madder pouches for the visit."}}]}',
+            b'{"choices":[{"message":{"content":"Please quote 3 madder pouches at AED 150."}}]}',
+        ]
+    )
+
+    def fake_open(*_args, **_kwargs):
+        return Fake(next(replies))
+
+    monkeypatch.setenv("AI_API_KEY", "test-key")
+    monkeypatch.setattr("ai_draft.urllib.request.urlopen", fake_open)
+    fallback = inquiry_fallback(3, "madder")
+    clean = draft_text(INQUIRY_SYSTEM, "quantity=3\noption=madder", fallback, ("3", "madder"), BANNED_INQUIRY)
+    priced = draft_text(INQUIRY_SYSTEM, "quantity=3\noption=madder", fallback, ("3", "madder"), BANNED_INQUIRY)
+    assert clean == "Please quote 3 madder pouches for the visit."
+    assert priced == fallback
+
+
+def test_draft_intent_does_not_create_a_commission_and_send_stores_the_note(tmp_path, monkeypatch):
+    monkeypatch.delenv("AI_API_KEY", raising=False)
+    app = create_app(tmp_path / "http.sqlite")
+    client = app.test_client()
+    _login(client, "visitor")
+    due = (dt.date.today() + dt.timedelta(days=14)).isoformat()
+    form = client.get("/request")
+    drafted = client.post(
+        "/request",
+        data={
+            "csrf": _csrf(form.data),
+            "intent": "draft",
+            "quantity": "3",
+            "option": "madder",
+            "due_date": due,
+        },
+    )
+    assert drafted.status_code == 200
+    assert b"Please quote 3 madder pouches." in drafted.data
+    conn = connect(tmp_path / "http.sqlite")
+    try:
+        assert conn.execute("SELECT COUNT(*) AS n FROM commissions").fetchone()["n"] == 1
+    finally:
+        conn.close()
+    sent = client.post(
+        "/request",
+        data={
+            "csrf": _csrf(drafted.data),
+            "intent": "send",
+            "quantity": "3",
+            "option": "madder",
+            "due_date": due,
+            "visitor_note": "Please quote 3 madder pouches.",
+        },
+        follow_redirects=False,
+    )
+    assert sent.status_code == 302
+    conn = connect(tmp_path / "http.sqlite")
+    try:
+        commission_id = conn.execute(
+            "SELECT id FROM commissions WHERE origin = 'visitor encounter'"
+        ).fetchone()["id"]
+        detail = conn.execute(
+            "SELECT detail FROM events WHERE commission_id = ? AND kind = 'request_submitted'",
+            (commission_id,),
+        ).fetchone()["detail"]
+        quotes = conn.execute(
+            "SELECT COUNT(*) AS n FROM quotation_versions WHERE commission_id = ?",
+            (commission_id,),
+        ).fetchone()["n"]
+    finally:
+        conn.close()
+    assert "Visitor note: Please quote 3 madder pouches." in detail
+    assert quotes == 0

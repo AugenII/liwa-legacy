@@ -16,6 +16,8 @@ from pathlib import Path
 
 from flask import Flask, abort, g, redirect, render_template, request, session, url_for
 
+from ai_draft import BANNED_INQUIRY, INQUIRY_SYSTEM, draft_text
+
 ROOT = Path(__file__).resolve().parent
 DEFAULT_DB = ROOT / "data" / "synthetic_demo.sqlite"
 # ponytail: demo passwords are the public word "demo", compared in plaintext.
@@ -362,8 +364,15 @@ def remaining_capacity(conn, batch_id):
     return row["remaining"]
 
 
+def inquiry_fallback(quantity, option):
+    return (
+        f"Please quote {quantity} {option} pouches. "
+        "This is an inquiry. Nothing is reserved until I accept a quote the maker issues."
+    )
+
+
 def submit_request(
-    conn, *, buyer_id, product_id, quantity, option, due_date, parent_id, today
+    conn, *, buyer_id, product_id, quantity, option, due_date, parent_id, today, note=""
 ):
     with _Txn(conn):
         buyer = _user(conn, buyer_id)
@@ -429,6 +438,11 @@ def submit_request(
         detail = f"Inquiry for {quantity} units, option {option}, due {due.isoformat()}."
         if parent_id:
             detail = f"Repeat of commission {parent_id}. " + detail + " Not accepted."
+        cleaned = " ".join((note or "").split())
+        if len(cleaned) > 500:
+            cleaned = cleaned[:500].strip()
+        if cleaned:
+            detail += " Visitor note: " + cleaned
         _event(conn, commission_id, buyer_id, "request_submitted", detail)
         return commission_id
 
@@ -931,28 +945,52 @@ def create_app(db_path=None):
         options = json.loads(product["approved_options"])
         earliest = dt.date.today() + dt.timedelta(days=product["lead_time_days"])
         error = None
+        note_value = ""
+        quantity_value = ""
+        selected_option = ""
+        due_value = ""
         if request.method == "POST":
+            intent = request.form.get("intent", "send")
+            selected_option = request.form.get("option", "")
+            due_value = request.form.get("due_date", "")
+            note_value = request.form.get("visitor_note", "")
+            quantity_value = request.form.get("quantity", "")
             try:
-                quantity = int(request.form.get("quantity", ""))
+                quantity = int(quantity_value)
             except ValueError:
                 quantity = None
-            try:
-                if quantity is None:
-                    raise DecisionError("Quantity must be a positive whole number.")
-                commission_id = submit_request(
-                    g.db,
-                    buyer_id=g.user["id"],
-                    product_id=product["id"],
-                    quantity=quantity,
-                    option=request.form.get("option", ""),
-                    due_date=request.form.get("due_date", ""),
-                    parent_id=None,
-                    today=dt.date.today(),
-                )
-            except DecisionError as exc:
-                error = exc.message
+            if intent == "draft":
+                if type(quantity) is not int or quantity <= 0:
+                    error = "Quantity must be a positive whole number."
+                elif selected_option not in options:
+                    error = "That option is not one the maker approved."
+                else:
+                    note_value = draft_text(
+                        system=INQUIRY_SYSTEM,
+                        facts=f"quantity={quantity}\noption={selected_option}",
+                        fallback=inquiry_fallback(quantity, selected_option),
+                        required_bits=(str(quantity), selected_option),
+                        banned_phrases=BANNED_INQUIRY,
+                    )
             else:
-                return redirect(url_for("commission", commission_id=commission_id))
+                try:
+                    if quantity is None:
+                        raise DecisionError("Quantity must be a positive whole number.")
+                    commission_id = submit_request(
+                        g.db,
+                        buyer_id=g.user["id"],
+                        product_id=product["id"],
+                        quantity=quantity,
+                        option=request.form.get("option", ""),
+                        due_date=request.form.get("due_date", ""),
+                        parent_id=None,
+                        today=dt.date.today(),
+                        note=note_value,
+                    )
+                except DecisionError as exc:
+                    error = exc.message
+                else:
+                    return redirect(url_for("commission", commission_id=commission_id))
         status = 400 if error else 200
         return (
             render_template(
@@ -962,6 +1000,10 @@ def create_app(db_path=None):
                 earliest=earliest.isoformat(),
                 error=error,
                 remaining=product["capacity"] - product["committed_quantity"],
+                note=note_value,
+                quantity=quantity_value,
+                selected_option=selected_option,
+                due_date=due_value,
             ),
             status,
         )

@@ -187,7 +187,7 @@ label {
   text-transform: uppercase;
 }
 
-input, select {
+input, select, textarea {
   width: 100%;
   font: 1.05rem var(--display);
   color: var(--ink);
@@ -197,6 +197,8 @@ input, select {
   padding: 0.35rem 0;
   border-radius: 0;
 }
+
+button + button { margin-left: 0.75rem; }
 
 button, .button {
   display: inline-block;
