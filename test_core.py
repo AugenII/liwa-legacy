@@ -24,6 +24,7 @@ from app import (
     remaining_capacity,
     request_revision,
     seed_demo,
+    serve_kwargs,
     submit_request,
 )
 
@@ -748,3 +749,85 @@ def test_outcome_record_stores_none_and_refuses_a_payment(db):
             fulfillment="none",
         )
     assert evidence(conn, ids["prior_commission_id"])["payment"] == "none"
+
+
+def test_serve_kwargs_reads_port_and_keeps_the_debugger_off(monkeypatch):
+    monkeypatch.delenv("PORT", raising=False)
+    assert serve_kwargs()["debug"] is False
+    assert serve_kwargs()["use_reloader"] is False
+    assert serve_kwargs()["host"] == "127.0.0.1"
+    assert serve_kwargs()["port"] == 5000
+    monkeypatch.setenv("PORT", "5010")
+    assert serve_kwargs()["port"] == 5010
+
+
+def test_visitor_inquiry_page_tells_them_to_switch_to_the_maker(tmp_path):
+    app = create_app(tmp_path / "http.sqlite")
+    client = app.test_client()
+    _login(client, "visitor")
+    due = (dt.date.today() + dt.timedelta(days=14)).isoformat()
+    form = client.get("/request")
+    sent = client.post(
+        "/request",
+        data={
+            "csrf": _csrf(form.data),
+            "quantity": "3",
+            "option": "madder",
+            "due_date": due,
+        },
+        follow_redirects=True,
+    )
+    body = sent.data.decode()
+    assert "sign in as maker / demo" in body
+    assert "Nothing is reserved" in body
+    assert "You type the price" in body
+
+
+def test_repeat_form_uses_approved_dyes_and_a_minimum_date(tmp_path):
+    app = create_app(tmp_path / "http.sqlite")
+    client = app.test_client()
+    _login(client, "visitor")
+    due = (dt.date.today() + dt.timedelta(days=21)).isoformat()
+    form = client.get("/request")
+    created = client.post(
+        "/request",
+        data={
+            "csrf": _csrf(form.data),
+            "quantity": "3",
+            "option": "indigo",
+            "due_date": due,
+        },
+        follow_redirects=False,
+    )
+    location = created.headers["Location"]
+    client.post("/logout", data={"csrf": _csrf(client.get(location).data)})
+    _login(client, "maker")
+    review = client.get(location)
+    client.post(
+        location + "/quote",
+        data={
+            "csrf": _csrf(review.data),
+            "capacity": "8",
+            "lead_time_days": "14",
+            "unit_price_aed": "150",
+            "expires_on": (dt.date.today() + dt.timedelta(days=7)).isoformat(),
+            "completion_date": due,
+        },
+        follow_redirects=True,
+    )
+    client.post("/logout", data={"csrf": _csrf(client.get("/dashboard").data)})
+    _login(client, "visitor")
+    buyer = client.get(location)
+    accepted = client.post(
+        location + "/accept",
+        data={"csrf": _csrf(buyer.data), "version": "1"},
+        follow_redirects=True,
+    )
+    body = accepted.data.decode()
+    assert "Remaining in the synthetic batch: 3" in body
+    assert 'min="' in body
+    assert '<option value="madder" selected>' not in body
+    assert 'value="undyed"' in body
+    assert 'value="indigo"' in body
+    assert 'value="madder"' in body
+    assert 'value="150"' not in body

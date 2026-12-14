@@ -19,6 +19,7 @@
       {% endfor %}
     </ul>
     <p class="meta">About {{ remaining }} units remain in the synthetic batch. A larger request can still be sent. It is not reserved until you accept a current quote.</p>
+    <p class="meta">The synthetic batch starts with 2 units already reserved. That hold is not one of your requests.</p>
     {% if current_user and current_user.role == 'visitor' %}
     <a class="button" href="{{ url_for('request_page') }}">Request this craft</a>
     {% elif not current_user %}

@@ -9,6 +9,7 @@ Demo data is fictional. No real artisan, order, payment, or income.
 
 import datetime as dt
 import json
+import os
 import secrets
 import sqlite3
 from pathlib import Path
@@ -856,6 +857,9 @@ def create_app(db_path=None):
                 suggested_expiry=(today + dt.timedelta(days=7)).isoformat(),
                 batch_capacity=row["capacity"],
                 batch_lead=row["lead_time_days"],
+                options=json.loads(row["approved_options"]),
+                earliest=(today + dt.timedelta(days=row["lead_time_days"])).isoformat(),
+                remaining=row["capacity"] - row["committed_quantity"],
             ),
             code,
         )
@@ -1126,5 +1130,14 @@ def create_app(db_path=None):
     return app
 
 
+def serve_kwargs():
+    return {
+        "host": "127.0.0.1",
+        "port": int(os.environ.get("PORT", "5000")),
+        "debug": False,
+        "use_reloader": False,
+    }
+
+
 if __name__ == "__main__":
-    create_app().run(host="127.0.0.1", port=5000, debug=False, use_reloader=False)
+    create_app().run(**serve_kwargs())

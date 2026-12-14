@@ -1,11 +1,31 @@
 {% extends "base.html" %}
 {% block title %}Case {{ report.commission_id }} · Liwa Legacy{% endblock %}
 {% block main %}
+<aside class="handoff" role="status">
+  {% if current_user.role == 'visitor' and report.status == 'inquiry' %}
+  <p>You filed an inquiry. Nothing is reserved. Sign out, sign in as maker / demo, open this case, and issue the quote. You type the price.</p>
+  {% elif current_user.role == 'visitor' and report.status == 'quoted' %}
+  <p>Accept only the version marked current. One acceptance reserves the quantity. A second acceptance does not reserve more.</p>
+  {% elif current_user.role == 'visitor' and report.status == 'revision_requested' %}
+  <p>You asked for another version. Nothing is reserved. Sign out, sign in as maker / demo, and issue the next version.</p>
+  {% elif current_user.role == 'visitor' and report.status == 'accepted' %}
+  <p>These units are reserved. Payment and fulfillment stay none. A repeat below is a new inquiry. It does not reuse this price or these units.</p>
+  {% elif current_user.role == 'artisan' and report.status == 'inquiry' %}
+  <p>Issue the quote on this page. The price is yours to type. This does not take a payment.</p>
+  {% elif current_user.role == 'artisan' and report.status == 'quoted' %}
+  <p>The quote is a proposal, not revenue. Sign out, sign in as visitor / demo, open this case, and accept the current version once.</p>
+  {% elif current_user.role == 'artisan' and report.status == 'revision_requested' %}
+  <p>The visitor asked for a new version. Issue it here. The earlier version stays in the list and cannot be accepted.</p>
+  {% elif current_user.role == 'artisan' and report.status == 'accepted' %}
+  <p>Capacity for this case is reserved. Payment and fulfillment are recorded only as none. A repeat is sent by the visitor who owns the case, from their own accepted case, and it stays an inquiry.</p>
+  {% endif %}
+</aside>
 <p class="state">Status <strong>{{ report.status }}</strong></p>
 <div class="layout">
   <section>
     <p class="meta">{{ report.product_name }} · {{ report.buyer }} · {{ report.origin }}</p>
     <h1>{{ report.inquiry_quantity }} {{ report.option }}</h1>
+    <p class="meta">Remaining in the synthetic batch: {{ remaining }}.</p>
     <p class="lede">Due {{ report.due_date }}. This case is synthetic. A quote is a proposal, not revenue.</p>
     {% if report.parent_id %}
     <p class="meta">Repeat of commission {{ report.parent_id }}. It is a new inquiry and is not accepted automatically.</p>
@@ -68,13 +88,13 @@
       <label for="quantity">Quantity</label>
       <input id="quantity" name="quantity" inputmode="numeric" required>
       <label for="option">Approved dye</label>
-      <select id="option" name="option">
-        <option value="undyed">undyed</option>
-        <option value="indigo">indigo</option>
-        <option value="madder" selected>madder</option>
+      <select id="option" name="option" required>
+        {% for option in options %}
+        <option value="{{ option }}">{{ option }}</option>
+        {% endfor %}
       </select>
       <label for="due_date">Needed by</label>
-      <input id="due_date" name="due_date" type="date" required>
+      <input id="due_date" name="due_date" type="date" min="{{ earliest }}" required>
       <button type="submit">Send repeat inquiry</button>
     </form>
     {% endif %}
