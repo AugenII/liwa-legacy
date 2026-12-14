@@ -32,8 +32,7 @@
     <tr>
       <td>
         <a href="{{ url_for('commission', commission_id=report.commission_id) }}">{{ report.commission_id }}</a>
-        {{ report.buyer }}<br>
-        <span class="meta">{{ report.origin }} · {{ report.option }}</span>
+        <span class="meta">synthetic case · {{ report.origin }} · {{ report.option }}</span>
       </td>
       <td>{{ report.inquiry_quantity }} units</td>
       <td>
@@ -58,6 +57,37 @@
     {% endfor %}
   </tbody>
 </table>
-<p class="legend">Inquiry is demand only. A quote is a proposal, not revenue. Acceptance here is simulated. Payment and fulfillment stay none. No income is claimed.</p>
+<p class="legend">Inquiry is demand only. A quote is a proposal, not revenue. Acceptance here is simulated. Payment and fulfillment stay none. No income is claimed. Buyer names are omitted from this ledger.</p>
+{% if error %}<p class="alert" role="alert">{{ error }}</p>{% endif %}
+<h2>Maker review</h2>
+<p class="lede">A rules check can wait here. It is not a quote until you type the price and approve this exact draft. No model sets the price.</p>
+{% for review in reviews %}
+<article class="version current">
+  <p>Case {{ review.commission_id }} · Rules only. No model was called.</p>
+  <p class="meta">{{ review.summary }}</p>
+  <form method="post" action="{{ url_for('approve_task', task_id=review.id) }}">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <input type="hidden" name="payload_hash" value="{{ review.payload_hash }}">
+    <label for="unit_price_aed_{{ review.id }}">Price per unit, whole AED</label>
+    <input id="unit_price_aed_{{ review.id }}" name="unit_price_aed" inputmode="numeric" required>
+    <label for="expires_on_{{ review.id }}">Quote expires</label>
+    <input id="expires_on_{{ review.id }}" name="expires_on" type="date" value="{{ suggested_expiry }}" required>
+    <label for="completion_date_{{ review.id }}">Completion date</label>
+    <input id="completion_date_{{ review.id }}" name="completion_date" type="date" value="{{ review.due_date }}" required>
+    <button type="submit">Approve this draft</button>
+  </form>
+</article>
+{% else %}
+<p class="meta">No draft is waiting. Quotes are still issued on the case page.</p>
+{% endfor %}
+{% if runs %}
+<h2>Agent runs</h2>
+<ul class="history">
+  {% for run in runs %}
+  <li>{{ run.type }} · {{ run.mode }} · {{ run.status }}{% if run.latency_ms is not none %} · {{ run.latency_ms }} ms{% endif %}{% if run.model %} · {{ run.model }}{% endif %}</li>
+  {% endfor %}
+</ul>
+<p class="meta">Mode names the path that ran. A model name appears only when a live call returned usable questions. Effort saved is not measured.</p>
+{% endif %}
 <p class="meta">{{ consent_note }}</p>
 {% endblock %}

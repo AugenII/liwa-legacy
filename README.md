@@ -14,14 +14,28 @@ A synthetic working core now exists (Python, Flask, SQLite3). It has not been te
 
 ## Run the synthetic core
 
-From this directory:
+From this directory, with Python 3.12 (3.11+ is the intended floor):
 
 ```bash
-pip install -r requirements.txt && python app.py
+pip install -r requirements.txt
+python app.py
 pytest
+python -m agents.evaluate
 ```
 
-The first run creates `data/synthetic_demo.sqlite`. That file is demo data, not a record of real artisans or orders. Sign in with the credentials printed on the login screen (`visitor` / `demo` and `maker` / `demo`). Delete that file and start again to restore the opening batch (capacity 8, 2 already reserved).
+`pip` is not bundled in the project virtualenv. If `python -m pip` is missing, `uv pip install --python .venv/bin/python -r requirements.txt` installs the same pins. Optional environment variables are listed in `.env.example`. None are required for the synthetic demo. `AI_ENABLED` defaults off. `APP_MODE=pilot` skips the demo seed and requires you to point `DATABASE_PATH` at a database you intend to keep.
+
+The first run creates `data/synthetic_demo.sqlite`. That file is demo data, not a record of real artisans or orders. Sign in with the credentials printed on the login screen (`visitor` / `demo` and `maker` / `demo`). Delete that file and start again to restore the opening batch (capacity 8, 2 already reserved). The app listens on `127.0.0.1` and the debugger is off.
+
+A sentence on the request page is read by local rules. It does not set a price or reserve capacity. After a visitor sends a valid inquiry, the maker dashboard can show a draft. The draft becomes a quote only when the maker types a price and approves that exact draft. With no model key, the run is labeled rules only.
+
+The local MCP server speaks stdio and does not open a port:
+
+```bash
+python -m mcp_server.server
+```
+
+See `docs/mcp-integration.md`. `pytest test_mcp.py` launches that server as a subprocess and calls the three read tools.
 
 ## What makes the approach different?
 

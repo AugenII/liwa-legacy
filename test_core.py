@@ -8,6 +8,7 @@ one reservation, and a later request for 4 that must stay unaccepted.
 import datetime as dt
 import re
 import sqlite3
+import threading
 from pathlib import Path
 
 import pytest
@@ -720,6 +721,58 @@ def test_http_request_quote_accept_and_repeat(tmp_path):
         assert payment["fulfillment"] is None
     finally:
         conn.close()
+
+
+def test_concurrent_accepts_cannot_oversell(tmp_path):
+    # Break: two overlapping accepts both reserve, or the loser crashes the lock.
+    path = tmp_path / "race.sqlite"
+    conn = connect(path)
+    init_db(conn)
+    ids = seed_demo(conn, TODAY)
+    first = _request(conn, ids, TODAY, quantity=4, option="indigo", offset=20)
+    second = _request(conn, ids, TODAY, quantity=4, option="undyed", offset=21)
+    _quote(conn, ids, TODAY, first)
+    _quote(conn, ids, TODAY, second)
+    conn.close()
+    barrier = threading.Barrier(2)
+    results = []
+
+    def accept(commission_id):
+        worker = connect(path)
+        try:
+            barrier.wait(timeout=5)
+            accept_quote(
+                worker,
+                buyer_id=ids["visitor_id"],
+                commission_id=commission_id,
+                version=1,
+                today=TODAY,
+            )
+            results.append("ok")
+        except DecisionError:
+            results.append("no")
+        finally:
+            worker.close()
+
+    threads = [
+        threading.Thread(target=accept, args=(first,)),
+        threading.Thread(target=accept, args=(second,)),
+    ]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join(timeout=10)
+    assert not any(thread.is_alive() for thread in threads)
+    assert sorted(results) == ["no", "ok"]
+    check = connect(path)
+    try:
+        assert remaining_capacity(check, ids["batch_id"]) == 2
+        assert check.execute(
+            "SELECT committed_quantity FROM production_batches WHERE id = ?",
+            (ids["batch_id"],),
+        ).fetchone()["committed_quantity"] == 6
+    finally:
+        check.close()
 
 
 def test_outcome_record_stores_none_and_refuses_a_payment(db):

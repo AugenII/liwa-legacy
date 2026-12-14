@@ -8,6 +8,7 @@ Demo data is fictional. No real artisan, order, payment, or income.
 """
 
 import datetime as dt
+import hashlib
 import json
 import os
 import secrets
@@ -126,6 +127,88 @@ CREATE TABLE IF NOT EXISTS consent_records (
     granted INTEGER NOT NULL,
     note TEXT NOT NULL
 );
+
+CREATE TABLE IF NOT EXISTS domain_events (
+    id INTEGER PRIMARY KEY,
+    type TEXT NOT NULL,
+    entity_id INTEGER NOT NULL,
+    entity_version INTEGER NOT NULL,
+    scope_id INTEGER,
+    actor_id INTEGER,
+    occurred_at TEXT NOT NULL,
+    dedupe_key TEXT NOT NULL UNIQUE
+);
+
+CREATE TABLE IF NOT EXISTS agent_jobs (
+    id INTEGER PRIMARY KEY,
+    event_id INTEGER NOT NULL UNIQUE REFERENCES domain_events(id),
+    state TEXT NOT NULL,
+    attempts INTEGER NOT NULL DEFAULT 0,
+    lease_until TEXT,
+    run_after TEXT
+);
+
+CREATE TABLE IF NOT EXISTS agent_runs (
+    id INTEGER PRIMARY KEY,
+    job_id INTEGER NOT NULL REFERENCES agent_jobs(id),
+    mode TEXT NOT NULL,
+    model TEXT,
+    started_at TEXT NOT NULL,
+    ended_at TEXT NOT NULL,
+    status TEXT NOT NULL,
+    error_code TEXT,
+    latency_ms INTEGER,
+    token_count INTEGER,
+    cost_estimate INTEGER
+);
+
+CREATE TABLE IF NOT EXISTS tool_runs (
+    id INTEGER PRIMARY KEY,
+    run_id INTEGER NOT NULL REFERENCES agent_runs(id),
+    tool_name TEXT NOT NULL,
+    input_ref TEXT NOT NULL,
+    result_ref TEXT NOT NULL,
+    status TEXT NOT NULL,
+    elapsed_ms INTEGER NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS review_tasks (
+    id INTEGER PRIMARY KEY,
+    entity_id INTEGER NOT NULL REFERENCES commissions(id),
+    entity_version INTEGER NOT NULL,
+    payload_hash TEXT NOT NULL,
+    draft_json TEXT NOT NULL,
+    source_refs TEXT NOT NULL,
+    status TEXT NOT NULL,
+    created_by INTEGER,
+    created_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS approvals (
+    id INTEGER PRIMARY KEY,
+    task_id INTEGER NOT NULL REFERENCES review_tasks(id),
+    actor_id INTEGER NOT NULL,
+    decision TEXT NOT NULL,
+    payload_hash TEXT NOT NULL,
+    decided_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS audit_events (
+    id INTEGER PRIMARY KEY,
+    actor_label TEXT NOT NULL,
+    action TEXT NOT NULL,
+    entity_ref TEXT NOT NULL,
+    created_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS evaluation_results (
+    id INTEGER PRIMARY KEY,
+    mode TEXT NOT NULL,
+    passed INTEGER NOT NULL,
+    total INTEGER NOT NULL,
+    live_model INTEGER NOT NULL,
+    created_at TEXT NOT NULL
+);
 """
 
 
@@ -152,10 +235,38 @@ class _Txn:
 
 
 def connect(path):
-    conn = sqlite3.connect(path, isolation_level=None)
+    conn = sqlite3.connect(path, timeout=5, isolation_level=None)
     conn.row_factory = sqlite3.Row
     conn.execute("PRAGMA foreign_keys = ON")
+    # ponytail: one 5s lock wait. Ceiling: WAL plus a short retry if this still raises.
+    conn.execute("PRAGMA busy_timeout = 5000")
     return conn
+
+
+def hash_password(password):
+    # ponytail: 20k iterations. The demo password is printed on the login page.
+    # Ceiling: unique passwords and a higher work factor before any real account.
+    salt = secrets.token_hex(16)
+    digest = hashlib.pbkdf2_hmac("sha256", password.encode(), bytes.fromhex(salt), 20_000)
+    return f"pbkdf2$20000${salt}${digest.hex()}"
+
+
+def check_password(stored, password):
+    if not isinstance(stored, str) or not isinstance(password, str):
+        return False
+    if stored.startswith("pbkdf2$"):
+        try:
+            _scheme, iterations, salt, expected = stored.split("$", 3)
+            digest = hashlib.pbkdf2_hmac(
+                "sha256",
+                password.encode(),
+                bytes.fromhex(salt),
+                int(iterations),
+            )
+        except (ValueError, TypeError):
+            return False
+        return secrets.compare_digest(digest.hex(), expected)
+    return secrets.compare_digest(stored, password)
 
 
 def init_db(conn):
@@ -226,21 +337,21 @@ def seed_demo(conn, today):
             INSERT INTO users (username, password, role, display_name, can_login)
             VALUES ('maker', ?, 'artisan', 'Fictional Artisan A', 1)
             """,
-            (DEMO_PASSWORD,),
+            (hash_password(DEMO_PASSWORD),),
         ).lastrowid
         conn.execute(
             """
             INSERT INTO users (username, password, role, display_name, can_login)
             VALUES ('visitor', ?, 'visitor', 'Fictional Visitor', 1)
             """,
-            (DEMO_PASSWORD,),
+            (hash_password(DEMO_PASSWORD),),
         )
         prior_id = conn.execute(
             """
             INSERT INTO users (username, password, role, display_name, can_login)
             VALUES ('prior-hold', ?, 'visitor', 'Synthetic prior hold', 0)
             """,
-            (DEMO_PASSWORD,),
+            (hash_password(DEMO_PASSWORD),),
         ).lastrowid
         artisan_id = conn.execute(
             """
@@ -349,6 +460,46 @@ def _case(conn, commission_id):
         """,
         (commission_id,),
     ).fetchone()
+
+
+def capacity_report(conn, product_id, quantity, desired_date, today):
+    """Read-only feasibility. A quote is still not a reservation."""
+    _whole_number(quantity, "Quantity")
+    product = conn.execute(
+        "SELECT id, name FROM products WHERE id = ?", (product_id,)
+    ).fetchone()
+    if product is None:
+        raise DecisionError("Unknown craft.")
+    batch = _batch_for_product(conn, product_id)
+    if batch is None:
+        raise DecisionError("Unknown batch.")
+    due = _as_date(desired_date)
+    earliest = today + dt.timedelta(days=batch["lead_time_days"])
+    remaining = batch["capacity"] - batch["committed_quantity"]
+    warnings = []
+    feasible = True
+    if due < today:
+        feasible = False
+        warnings.append("That date is in the past.")
+    if due < earliest:
+        feasible = False
+        warnings.append(
+            f"That date is too soon for the current lead time of {batch['lead_time_days']} days."
+        )
+    if quantity > remaining:
+        feasible = False
+        warnings.append("Quantity exceeds remaining capacity.")
+    return {
+        "product_id": product["id"],
+        "product_name": product["name"],
+        "batch_id": batch["id"],
+        "remaining": remaining,
+        "quantity": quantity,
+        "desired_date": due.isoformat(),
+        "earliest_completion": earliest.isoformat(),
+        "feasible": feasible,
+        "warnings": warnings,
+    }
 
 
 def remaining_capacity(conn, batch_id):
@@ -809,15 +960,19 @@ def create_app(db_path=None):
     )
     # ponytail: fixed demo session key. Ceiling: anyone who knows it can forge a cookie.
     # Replace it before any real account or personal record exists.
-    app.secret_key = "liwa-legacy-demo-not-for-real-records"
+    app.secret_key = os.environ.get("SECRET_KEY") or "liwa-legacy-demo-not-for-real-records"
     app.config["SESSION_COOKIE_HTTPONLY"] = True
     app.config["SESSION_COOKIE_SAMESITE"] = "Lax"
-    path = Path(db_path) if db_path else DEFAULT_DB
+    if os.environ.get("SESSION_COOKIE_SECURE") == "1":
+        app.config["SESSION_COOKIE_SECURE"] = True
+    app.config["MAX_CONTENT_LENGTH"] = 64 * 1024
+    path = Path(db_path) if db_path else Path(os.environ.get("DATABASE_PATH") or DEFAULT_DB)
     path.parent.mkdir(parents=True, exist_ok=True)
     setup = connect(path)
     try:
         init_db(setup)
-        seed_demo(setup, dt.date.today())
+        if os.environ.get("APP_MODE", "demo") != "pilot":
+            seed_demo(setup, dt.date.today())
     finally:
         setup.close()
     app.config["DB_PATH"] = str(path)
@@ -895,11 +1050,15 @@ def create_app(db_path=None):
             user = g.db.execute(
                 """
                 SELECT * FROM users
-                WHERE username = ? AND password = ? AND can_login = 1
+                WHERE username = ? AND can_login = 1
                 """,
-                (username, password),
+                (username,),
             ).fetchone()
-            if user is None or username not in ("maker", "visitor"):
+            if (
+                user is None
+                or username not in ("maker", "visitor")
+                or not check_password(user["password"], password)
+            ):
                 error = "Those demo credentials are not valid."
             else:
                 session.clear()
@@ -949,6 +1108,7 @@ def create_app(db_path=None):
         quantity_value = ""
         selected_option = ""
         due_value = ""
+        reading = None
         if request.method == "POST":
             intent = request.form.get("intent", "send")
             selected_option = request.form.get("option", "")
@@ -959,7 +1119,31 @@ def create_app(db_path=None):
                 quantity = int(quantity_value)
             except ValueError:
                 quantity = None
-            if intent == "draft":
+            if intent == "interpret":
+                from agents.tools import dispatch
+
+                try:
+                    reading = dispatch(
+                        g.db,
+                        "structure_commission_request",
+                        g.user["id"],
+                        {
+                            "product_id": product["id"],
+                            "text": request.form.get("free_text", ""),
+                        },
+                        dt.date.today(),
+                    )
+                except DecisionError as exc:
+                    error = exc.message
+                else:
+                    extracted = reading["data"]["extracted"]
+                    if extracted.get("quantity"):
+                        quantity_value = str(extracted["quantity"])
+                    if len(extracted.get("option_ids") or []) == 1:
+                        selected_option = extracted["option_ids"][0]
+                    if extracted.get("desired_date"):
+                        due_value = extracted["desired_date"]
+            elif intent == "draft":
                 if type(quantity) is not int or quantity <= 0:
                     error = "Quantity must be a positive whole number."
                 elif selected_option not in options:
@@ -990,6 +1174,11 @@ def create_app(db_path=None):
                 except DecisionError as exc:
                     error = exc.message
                 else:
+                    from agents.orchestrator import on_commission_submitted
+
+                    on_commission_submitted(
+                        g.db, commission_id, g.user["id"], dt.date.today()
+                    )
                     return redirect(url_for("commission", commission_id=commission_id))
         status = 400 if error else 200
         return (
@@ -1004,6 +1193,7 @@ def create_app(db_path=None):
                 quantity=quantity_value,
                 selected_option=selected_option,
                 due_date=due_value,
+                reading=reading,
             ),
             status,
         )
@@ -1132,12 +1322,18 @@ def create_app(db_path=None):
             )
         except DecisionError as exc:
             return render_case(commission_id, exc.message, 400)
+        from agents.orchestrator import on_commission_submitted
+
+        on_commission_submitted(g.db, new_id, g.user["id"], dt.date.today())
         return redirect(url_for("commission", commission_id=new_id))
 
     @app.get("/dashboard")
     def dashboard():
         if g.user is None or g.user["role"] != "artisan":
             abort(403)
+        return render_dashboard()
+
+    def render_dashboard(error=None):
         ids = g.db.execute(
             """
             SELECT c.id FROM commissions c
@@ -1161,13 +1357,50 @@ def create_app(db_path=None):
         consent = g.db.execute(
             "SELECT note FROM consent_records ORDER BY id LIMIT 1"
         ).fetchone()
-        return render_template(
-            "dashboard.html",
-            reports=reports,
-            batch=batch,
-            remaining=batch["capacity"] - batch["committed_quantity"],
-            consent_note=consent["note"] if consent else "",
+        from agents.orchestrator import pending_reviews, recent_runs
+
+        status = 400 if error else 200
+        return (
+            render_template(
+                "dashboard.html",
+                reports=reports,
+                batch=batch,
+                remaining=batch["capacity"] - batch["committed_quantity"],
+                consent_note=consent["note"] if consent else "",
+                reviews=pending_reviews(g.db, g.user["id"]),
+                runs=recent_runs(g.db, g.user["id"]),
+                suggested_expiry=(dt.date.today() + dt.timedelta(days=7)).isoformat(),
+                error=error,
+            ),
+            status,
         )
+
+    @app.post("/reviews/<int:task_id>/approve")
+    def approve_task(task_id):
+        if g.user is None or g.user["role"] != "artisan":
+            abort(403)
+        try:
+            price = int(request.form["unit_price_aed"])
+            if price <= 0:
+                raise ValueError
+        except (KeyError, ValueError):
+            return render_dashboard("Enter a whole dirham price.")
+        from agents.orchestrator import approve_review
+
+        try:
+            approve_review(
+                g.db,
+                actor_id=g.user["id"],
+                task_id=task_id,
+                payload_hash=request.form.get("payload_hash", ""),
+                unit_price_fils=price * 100,
+                expires_on=request.form.get("expires_on", ""),
+                completion_date=request.form.get("completion_date", ""),
+                today=dt.date.today(),
+            )
+        except DecisionError as exc:
+            return render_dashboard(exc.message)
+        return redirect(url_for("dashboard"))
 
     return app
 

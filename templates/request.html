@@ -9,6 +9,22 @@
   </section>
   <section class="panel">
     {% if error %}<p class="alert" role="alert">{{ error }}</p>{% endif %}
+    {% if reading %}
+    <div class="alert" role="status">
+      <p><strong>Rules only.</strong> No model was called. Confirm the fields below before sending. Nothing is reserved.</p>
+      <ul>
+        {% for question in reading.data.clarifying_questions %}
+        <li>{{ question }}</li>
+        {% endfor %}
+      </ul>
+    </div>
+    {% endif %}
+    <form method="post" action="{{ url_for('request_page') }}">
+      <input type="hidden" name="csrf" value="{{ csrf }}">
+      <label for="free_text">Describe the request</label>
+      <textarea id="free_text" name="free_text" rows="3"></textarea>
+      <button type="submit" name="intent" value="interpret">Read the sentence</button>
+    </form>
     <form method="post" action="{{ url_for('request_page') }}">
       <input type="hidden" name="csrf" value="{{ csrf }}">
       <label for="quantity">Quantity</label>
