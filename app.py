@@ -684,6 +684,34 @@ def request_revision(conn, *, buyer_id, commission_id):
         )
 
 
+def record_external_outcome(conn, *, actor_id, commission_id, payment, fulfillment):
+    if payment != "none" or fulfillment != "none":
+        raise DecisionError("This demo records payment and fulfillment only as none.")
+    with _Txn(conn):
+        case = _case(conn, commission_id)
+        if case is None:
+            raise DecisionError("Unknown request.")
+        if actor_id not in (case["buyer_id"], case["maker_user_id"]):
+            raise DecisionError("You cannot record this outcome.")
+        updated = conn.execute(
+            """
+            UPDATE external_outcomes
+            SET payment = ?, fulfillment = ?
+            WHERE commission_id = ?
+            """,
+            ("none", "none", commission_id),
+        )
+        if updated.rowcount != 1:
+            raise DecisionError("This request has no outcome row.")
+        _event(
+            conn,
+            commission_id,
+            actor_id,
+            "outcome_recorded",
+            "Payment recorded as none. Fulfillment recorded as none. Not income.",
+        )
+
+
 def evidence(conn, commission_id):
     row = conn.execute(
         """
@@ -1001,6 +1029,22 @@ def create_app(db_path=None):
         try:
             cancel_commission(
                 g.db, actor_id=g.user["id"], commission_id=commission_id
+            )
+        except DecisionError as exc:
+            return render_case(commission_id, exc.message, 400)
+        return redirect(url_for("commission", commission_id=commission_id))
+
+    @app.post("/commissions/<int:commission_id>/outcome")
+    def outcome(commission_id):
+        if g.user is None:
+            abort(403)
+        try:
+            record_external_outcome(
+                g.db,
+                actor_id=g.user["id"],
+                commission_id=commission_id,
+                payment=request.form.get("payment", ""),
+                fulfillment=request.form.get("fulfillment", ""),
             )
         except DecisionError as exc:
             return render_case(commission_id, exc.message, 400)

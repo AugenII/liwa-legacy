@@ -84,6 +84,12 @@
       <button class="quiet" type="submit">{% if report.status == 'accepted' %}Cancel reservation{% else %}Decline{% endif %}</button>
     </form>
     {% endif %}
+    <form method="post" action="{{ url_for('outcome', commission_id=report.commission_id) }}">
+      <input type="hidden" name="csrf" value="{{ csrf }}">
+      <input type="hidden" name="payment" value="none">
+      <input type="hidden" name="fulfillment" value="none">
+      <button class="quiet" type="submit">Record payment and fulfillment as none</button>
+    </form>
   </section>
 </div>
 {% endblock %}

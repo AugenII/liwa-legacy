@@ -15,3 +15,7 @@ Thumbs.db
 *~
 .idea/
 .vscode/
+evidence/
+*.mp4
+*.webm
+*.mov

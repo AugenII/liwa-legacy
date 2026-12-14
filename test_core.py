@@ -20,6 +20,7 @@ from app import (
     evidence,
     init_db,
     issue_quote,
+    record_external_outcome,
     remaining_capacity,
     request_revision,
     seed_demo,
@@ -716,3 +717,34 @@ def test_http_request_quote_accept_and_repeat(tmp_path):
         assert payment["fulfillment"] is None
     finally:
         conn.close()
+
+
+def test_outcome_record_stores_none_and_refuses_a_payment(db):
+    conn, ids, _today = db
+    with pytest.raises(DecisionError, match="cannot record"):
+        record_external_outcome(
+            conn,
+            actor_id=ids["visitor_id"],
+            commission_id=ids["prior_commission_id"],
+            payment="none",
+            fulfillment="none",
+        )
+    record_external_outcome(
+        conn,
+        actor_id=ids["maker_id"],
+        commission_id=ids["prior_commission_id"],
+        payment="none",
+        fulfillment="none",
+    )
+    recorded = evidence(conn, ids["prior_commission_id"])
+    assert recorded["payment"] == "none"
+    assert recorded["fulfillment"] == "none"
+    with pytest.raises(DecisionError, match="only as none"):
+        record_external_outcome(
+            conn,
+            actor_id=ids["maker_id"],
+            commission_id=ids["prior_commission_id"],
+            payment="paid",
+            fulfillment="none",
+        )
+    assert evidence(conn, ids["prior_commission_id"])["payment"] == "none"
