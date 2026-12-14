@@ -277,3 +277,94 @@ button.quiet, .button.quiet {
   .layout, .top { display: block; }
   .nav { margin-top: 0.6rem; }
 }
+
+.dyes {
+  display: flex;
+  gap: 0.8rem;
+  border: 0;
+  padding: 0;
+  margin: 0.6rem 0 0;
+}
+
+.dye {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 0.3rem;
+  text-transform: none;
+  letter-spacing: 0;
+  font-size: 0.95rem;
+}
+
+.dye input {
+  width: auto;
+  border: 0;
+}
+
+.dye input:checked + .chip {
+  outline: 2px solid var(--ink);
+  outline-offset: 2px;
+}
+
+.weave {
+  display: flex;
+  gap: 0.35rem;
+  align-items: end;
+  margin: 0.2rem 0 1rem;
+}
+
+.weave i {
+  display: block;
+  width: 0.85rem;
+  height: 1.4rem;
+  background: var(--sand);
+}
+
+.weave i.held {
+  background: var(--madder);
+  height: 2rem;
+}
+
+.weave i.open {
+  background: transparent;
+  border: 1px solid var(--indigo);
+}
+
+.mark i {
+  animation: thread 0.55s ease both;
+}
+
+.mark i:nth-child(6n+1) { animation-delay: 0.05s; }
+.mark i:nth-child(6n+2) { animation-delay: 0.10s; }
+.mark i:nth-child(6n+3) { animation-delay: 0.15s; }
+.mark i:nth-child(6n+4) { animation-delay: 0.20s; }
+.mark i:nth-child(6n+5) { animation-delay: 0.25s; }
+.mark i:nth-child(6n+6) { animation-delay: 0.30s; }
+
+@keyframes thread {
+  from { opacity: 0; transform: scaleY(0.4); }
+  to { opacity: 1; transform: none; }
+}
+
+.version.current {
+  animation: slip 0.35s ease both;
+}
+
+@keyframes slip {
+  from { transform: translateX(-6px); }
+  to { transform: none; }
+}
+
+.handoff {
+  border-left: 4px solid var(--madder);
+  padding: 0.2rem 0 0.2rem 0.8rem;
+  margin: 0 0 1rem;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .sheet,
+  .mark i,
+  .version.current {
+    animation: none;
+  }
+}

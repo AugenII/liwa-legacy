@@ -8,6 +8,7 @@ one reservation, and a later request for 4 that must stay unaccepted.
 import datetime as dt
 import re
 import sqlite3
+from pathlib import Path
 
 import pytest
 
@@ -831,3 +832,32 @@ def test_repeat_form_uses_approved_dyes_and_a_minimum_date(tmp_path):
     assert 'value="indigo"' in body
     assert 'value="madder"' in body
     assert 'value="150"' not in body
+
+
+def test_request_page_picks_a_dye_from_the_swatch(tmp_path):
+    app = create_app(tmp_path / "http.sqlite")
+    client = app.test_client()
+    _login(client, "visitor")
+    page = client.get("/request").get_data(as_text=True)
+    assert 'type="radio"' in page
+    assert 'name="option"' in page
+    assert 'value="undyed"' in page
+    assert 'value="indigo"' in page
+    assert 'value="madder"' in page
+    assert '<select id="option"' not in page
+
+
+def test_dashboard_draws_the_opening_weave(tmp_path):
+    app = create_app(tmp_path / "http.sqlite")
+    client = app.test_client()
+    _login(client, "maker")
+    page = client.get("/dashboard").get_data(as_text=True)
+    assert page.count('class="held"') == 2
+    assert page.count('class="open"') == 6
+
+
+def test_motion_respects_reduced_motion():
+    css = (Path(__file__).resolve().parent / "static" / "style.css").read_text(encoding="utf-8")
+    assert "prefers-reduced-motion" in css
+    assert ".mark i" in css
+    assert ".weave" in css

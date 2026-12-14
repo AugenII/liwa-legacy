@@ -9,6 +9,13 @@
   <p><strong>{{ batch.committed_quantity }}</strong><span>Reserved</span></p>
   <p><strong>{{ remaining }}</strong><span>Remaining</span></p>
 </div>
+{% if batch.capacity <= 24 %}
+<p class="weave" aria-label="{{ batch.committed_quantity }} reserved of {{ batch.capacity }}">
+  {% for n in range(batch.capacity) %}
+  <i class="{% if n < batch.committed_quantity %}held{% else %}open{% endif %}"></i>
+  {% endfor %}
+</p>
+{% endif %}
 <table class="ledger">
   <thead>
     <tr>

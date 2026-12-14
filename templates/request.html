@@ -13,12 +13,16 @@
       <input type="hidden" name="csrf" value="{{ csrf }}">
       <label for="quantity">Quantity</label>
       <input id="quantity" name="quantity" inputmode="numeric" required>
-      <label for="option">Approved dye</label>
-      <select id="option" name="option" required>
+      <fieldset class="dyes">
+        <legend>Approved dye</legend>
         {% for option in options %}
-        <option value="{{ option }}">{{ option }}</option>
+        <label class="dye">
+          <input type="radio" name="option" value="{{ option }}" {% if loop.first %}required{% endif %}>
+          <span class="chip {{ option }}"></span>
+          <span>{{ option }}</span>
+        </label>
         {% endfor %}
-      </select>
+      </fieldset>
       <label for="due_date">Needed by</label>
       <input id="due_date" name="due_date" type="date" min="{{ earliest }}" required>
       <button type="submit">Send inquiry</button>
