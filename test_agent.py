@@ -455,7 +455,7 @@ def test_http_interpret_does_not_book_and_maker_approval_is_a_quote(tmp_path, mo
         follow_redirects=True,
     )
     assert approved.status_code == 200
-    assert "45000" in approved.get_data(as_text=True)
+    assert "AED 450" in approved.get_data(as_text=True)
     conn = connect(tmp_path / "http.sqlite")
     try:
         assert remaining_capacity(conn, 1) == 6

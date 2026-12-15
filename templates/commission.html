@@ -3,113 +3,188 @@
 {% block main %}
 <aside class="handoff" role="status">
   {% if current_user.role == 'visitor' and report.status == 'inquiry' %}
-  <p>You filed an inquiry. Nothing is reserved. Sign out, sign in as maker / demo, open this case, and issue the quote. You type the price.</p>
+  <p>Nothing is reserved. The maker types the price.</p>
+  <form method="post" action="{{ url_for('switch_role') }}">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <input type="hidden" name="next" value="{{ request.path }}">
+    <button type="submit">Continue as maker</button>
+  </form>
   {% elif current_user.role == 'visitor' and report.status == 'quoted' %}
-  <p>Accept only the version marked current. One acceptance reserves the quantity. A second acceptance does not reserve more.</p>
+  <p>Accept only the version marked current. One acceptance reserves the quantity.</p>
   {% elif current_user.role == 'visitor' and report.status == 'revision_requested' %}
-  <p>You asked for another version. Nothing is reserved. Sign out, sign in as maker / demo, and issue the next version.</p>
+  <p>Nothing is reserved. The maker issues the next version.</p>
+  <form method="post" action="{{ url_for('switch_role') }}">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <input type="hidden" name="next" value="{{ request.path }}">
+    <button type="submit">Continue as maker</button>
+  </form>
   {% elif current_user.role == 'visitor' and report.status == 'accepted' %}
-  <p>These units are reserved. Payment and fulfillment stay none. A repeat below is a new inquiry. It does not reuse this price or these units.</p>
+  <p>These units are reserved. A repeat is a new inquiry. It does not reuse this price or these units.</p>
   {% elif current_user.role == 'artisan' and report.status == 'inquiry' %}
-  <p>Issue the quote on this page. The price is yours to type. This does not take a payment.</p>
+  <p>The price is yours to type. This does not take a payment.</p>
   {% elif current_user.role == 'artisan' and report.status == 'quoted' %}
-  <p>The quote is a proposal, not revenue. Sign out, sign in as visitor / demo, open this case, and accept the current version once.</p>
+  <p>This quote is a proposal. The visitor accepts the current version once.</p>
+  <form method="post" action="{{ url_for('switch_role') }}">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <input type="hidden" name="next" value="{{ request.path }}">
+    <button type="submit">Continue as visitor</button>
+  </form>
   {% elif current_user.role == 'artisan' and report.status == 'revision_requested' %}
-  <p>The visitor asked for a new version. Issue it here. The earlier version stays in the list and cannot be accepted.</p>
+  <p>The visitor asked for a new version. The earlier version stays in the list and cannot be accepted.</p>
   {% elif current_user.role == 'artisan' and report.status == 'accepted' %}
-  <p>Capacity for this case is reserved. Payment and fulfillment are recorded only as none. A repeat is sent by the visitor who owns the case, from their own accepted case, and it stays an inquiry.</p>
+  <p>These units are reserved. A repeat is a new inquiry from the visitor who owns the case.</p>
+  {% elif report.status == 'cancelled' %}
+  <p>This case is closed. Any held units were released back to the batch.</p>
   {% endif %}
 </aside>
-<p class="state">Status <strong>{{ report.status }}</strong></p>
+
+<ol class="steps" aria-label="Case progress">
+  <li class="{% if report.status == 'inquiry' %}active{% elif report.status != 'cancelled' %}done{% else %}halted{% endif %}">
+    <span class="step-num">1</span>
+    <span>Inquiry sent</span>
+  </li>
+  <li class="{% if report.status in ('quoted', 'revision_requested') %}active{% elif report.status == 'accepted' %}done{% elif report.status == 'cancelled' %}halted{% endif %}">
+    <span class="step-num">2</span>
+    <span>{% if report.status == 'revision_requested' %}Revision requested{% else %}Maker quote{% endif %}</span>
+  </li>
+  <li class="{% if report.status == 'accepted' %}done{% elif report.status == 'cancelled' %}halted{% endif %}">
+    <span class="step-num">3</span>
+    <span>{% if report.status == 'cancelled' %}Cancelled{% else %}Accepted &amp; held{% endif %}</span>
+  </li>
+</ol>
+
 <div class="layout">
   <section>
-    <p class="meta">{{ report.product_name }} · {{ report.buyer }} · {{ report.origin }}</p>
-    <h1>{{ report.inquiry_quantity }} {{ report.option }}</h1>
+    <div class="state-bar">
+      <span class="badge badge-{{ report.status }}">{{ report.status|status_label }}</span>
+      <span class="meta">Case {{ report.commission_id }} · {{ report.product_name }}</span>
+    </div>
+    <h1>Case {{ report.commission_id }} — {{ report.inquiry_quantity|units }}, {{ report.option }}</h1>
+    <div class="spec-strip">
+      <div class="spec-card"><strong>{{ report.due_date|shown }}</strong><span>Due date</span></div>
+      <div class="spec-card"><strong>{{ report.option|capitalize }}</strong><span>Dye finish</span></div>
+      <div class="spec-card"><strong>{{ remaining }}</strong><span>Batch left</span></div>
+    </div>
     <p class="meta">Remaining in the synthetic batch: {{ remaining }}.</p>
-    <p class="lede">Due {{ report.due_date }}. This case is synthetic. A quote is a proposal, not revenue.</p>
     {% if report.parent_id %}
-    <p class="meta">Repeat of commission {{ report.parent_id }}. It is a new inquiry and is not accepted automatically.</p>
+    <p class="meta">Repeat of case {{ report.parent_id }}. It is a new inquiry and is not accepted automatically.</p>
     {% endif %}
     {% if report.quotes %}
     <h2>Quote versions</h2>
     {% for q in report.quotes %}
     <article class="version {% if q.version == report.current_quote_version %}current{% else %}superseded{% endif %}">
       <h3>Version {{ q.version }}{% if q.version != report.current_quote_version %} · superseded{% endif %}</h3>
-      <p>{{ q.unit_price_fils }} fils per unit · {{ q.total_fils }} fils total · AED {{ q.total_fils // 100 }}</p>
-      <p class="meta">Completion {{ q.delivery_date }} · expires {{ q.expires_on }}</p>
+      <p><strong>{{ q.unit_price_fils|aed }}</strong> per unit · <strong>{{ q.total_fils|aed }}</strong> total</p>
+      <p class="meta">Completion {{ q.delivery_date|shown }} · expires {{ q.expires_on|shown }}</p>
     </article>
     {% endfor %}
     {% endif %}
     <h2>Case history</h2>
     <ol class="history">
       {% for event in events %}
-      <li><time>{{ event.created_at }}</time>{{ event.detail }}</li>
+      <li><time datetime="{{ event.created_at }}">{{ event.created_at|shown }}</time>{{ event.detail|tidy }}</li>
       {% endfor %}
     </ol>
     <p class="meta">Payment: {{ report.payment if report.payment else "none" }}. Fulfillment: {{ report.fulfillment if report.fulfillment else "none" }}.</p>
   </section>
+
   <section class="panel">
     {% if error %}<p class="alert" role="alert">{{ error }}</p>{% endif %}
     {% if current_user.role == 'artisan' and report.status in ('inquiry', 'quoted', 'revision_requested') %}
-    <h2>Issue a quote</h2>
-    <form method="post" action="{{ url_for('quote', commission_id=report.commission_id) }}">
-      <input type="hidden" name="csrf" value="{{ csrf }}">
-      <label for="capacity">Batch capacity</label>
-      <input id="capacity" name="capacity" value="{{ batch_capacity }}" inputmode="numeric" required>
-      <label for="lead_time_days">Lead time in days</label>
-      <input id="lead_time_days" name="lead_time_days" value="{{ batch_lead }}" inputmode="numeric" required>
-      <label for="unit_price_aed">Price per unit, whole AED</label>
-      <input id="unit_price_aed" name="unit_price_aed" inputmode="numeric" required>
-      <label for="expires_on">Quote expires</label>
-      <input id="expires_on" name="expires_on" type="date" value="{{ suggested_expiry }}" required>
-      <label for="completion_date">Completion date</label>
-      <input id="completion_date" name="completion_date" type="date" value="{{ report.due_date }}" required>
-      <button type="submit">Issue version</button>
-    </form>
+      <div class="panel-section">
+      {% if report.inquiry_quantity > remaining %}
+        <h2>Cannot quote</h2>
+        <p class="alert" role="alert">This request is for {{ report.inquiry_quantity|units }}. {{ remaining|units }} left, so it cannot be quoted.</p>
+      {% else %}
+        <h2>Issue a quote</h2>
+        <p class="meta">{{ remaining|units }} left. This request is {{ report.inquiry_quantity|units }}.</p>
+        <form method="post" action="{{ url_for('quote', commission_id=report.commission_id) }}">
+          <input type="hidden" name="csrf" value="{{ csrf }}">
+          <label for="unit_price_aed">Price per unit, whole AED</label>
+          <input id="unit_price_aed" name="unit_price_aed" inputmode="numeric" placeholder="e.g. 150" required>
+          <label for="expires_on">Quote expires</label>
+          <input id="expires_on" name="expires_on" type="date" value="{{ suggested_expiry }}" required>
+          <label for="completion_date">Completion date</label>
+          <input id="completion_date" name="completion_date" type="date" value="{{ report.due_date }}" required>
+          <button type="submit">Issue version</button>
+        </form>
+      {% endif %}
+      </div>
     {% endif %}
+
     {% if current_user.role == 'visitor' and report.status == 'quoted' %}
-    <h2>Current quote</h2>
-    <p>Version {{ report.current_quote_version }} can be accepted. Earlier versions cannot.</p>
-    <form method="post" action="{{ url_for('accept', commission_id=report.commission_id) }}">
-      <input type="hidden" name="csrf" value="{{ csrf }}">
-      <input type="hidden" name="version" value="{{ report.current_quote_version }}">
-      <button type="submit">Accept current quote</button>
-    </form>
-    <form method="post" action="{{ url_for('revision', commission_id=report.commission_id) }}">
-      <input type="hidden" name="csrf" value="{{ csrf }}">
-      <button class="quiet" type="submit">Ask for a revision</button>
-    </form>
+    <div class="panel-section">
+      <h2>Current quote</h2>
+      <p>Version {{ report.current_quote_version }} can be accepted. Earlier versions cannot.</p>
+      <div class="actions">
+        <form method="post" action="{{ url_for('accept', commission_id=report.commission_id) }}">
+          <input type="hidden" name="csrf" value="{{ csrf }}">
+          <input type="hidden" name="version" value="{{ report.current_quote_version }}">
+          <button type="submit">Accept current quote</button>
+        </form>
+        <form method="post" action="{{ url_for('revision', commission_id=report.commission_id) }}">
+          <input type="hidden" name="csrf" value="{{ csrf }}">
+          <button class="secondary" type="submit">Ask for a revision</button>
+        </form>
+      </div>
+    </div>
     {% endif %}
-    {% if current_user.role == 'visitor' and report.status == 'accepted' %}
-    <h2>New request</h2>
-    <p>A repeat is a fresh inquiry. It does not reuse this acceptance, price, or reserved units.</p>
-    <form method="post" action="{{ url_for('repeat', commission_id=report.commission_id) }}">
-      <input type="hidden" name="csrf" value="{{ csrf }}">
-      <label for="quantity">Quantity</label>
-      <input id="quantity" name="quantity" inputmode="numeric" required>
-      <label for="option">Approved dye</label>
-      <select id="option" name="option" required>
-        {% for option in options %}
-        <option value="{{ option }}">{{ option }}</option>
-        {% endfor %}
-      </select>
-      <label for="due_date">Needed by</label>
-      <input id="due_date" name="due_date" type="date" min="{{ earliest }}" required>
-      <button type="submit">Send repeat inquiry</button>
-    </form>
+
+    {% if report.status == 'accepted' %}
+    <div class="panel-section">
+      <h2>Reservation</h2>
+      <p>{{ report.inquiry_quantity|units }} in {{ report.option }} {{ 'is' if report.inquiry_quantity == 1 else 'are' }} held for this case.</p>
+      {% with active_dye=report.option %}{% include "_pouch.html" %}{% endwith %}
+    </div>
     {% endif %}
+
     {% if report.status in ('inquiry', 'quoted', 'revision_requested', 'accepted') %}
-    <form method="post" action="{{ url_for('cancel', commission_id=report.commission_id) }}">
-      <input type="hidden" name="csrf" value="{{ csrf }}">
-      <button class="quiet" type="submit">{% if report.status == 'accepted' %}Cancel reservation{% else %}Decline{% endif %}</button>
-    </form>
+    <div class="panel-section">
+      <h2>{% if report.status == 'accepted' %}Manage reservation{% else %}Close request{% endif %}</h2>
+      <form method="post" action="{{ url_for('cancel', commission_id=report.commission_id) }}" onsubmit="return confirm('{{ 'Cancel this reservation?' if report.status == 'accepted' else 'Decline this request?' }}');">
+        <input type="hidden" name="csrf" value="{{ csrf }}">
+        <button class="danger" type="submit">{% if report.status == 'accepted' %}Cancel reservation{% else %}Decline{% endif %}</button>
+      </form>
+    </div>
     {% endif %}
-    <form method="post" action="{{ url_for('outcome', commission_id=report.commission_id) }}">
-      <input type="hidden" name="csrf" value="{{ csrf }}">
-      <input type="hidden" name="payment" value="none">
-      <input type="hidden" name="fulfillment" value="none">
-      <button class="quiet" type="submit">Record payment and fulfillment as none</button>
-    </form>
+
+    {% if current_user.role == 'visitor' and report.status == 'accepted' %}
+    <div class="panel-section">
+      <h2>Repeat request</h2>
+      <p class="meta">A repeat is a fresh inquiry. It does not reuse this acceptance, price, or reserved units.</p>
+      <form method="post" action="{{ url_for('repeat', commission_id=report.commission_id) }}">
+        <input type="hidden" name="csrf" value="{{ csrf }}">
+        <label for="quantity">Quantity</label>
+        <input id="quantity" name="quantity" inputmode="numeric" placeholder="Whole number" required>
+        <fieldset class="dyes">
+          <legend>Approved dye</legend>
+          {% for option in options %}
+          <label class="dye">
+            <input type="radio" name="option" value="{{ option }}" {% if option == report.option %}checked{% endif %} {% if loop.first %}required{% endif %}>
+            <span class="chip {{ option }}"></span>
+            <span>{{ option }}</span>
+          </label>
+          {% endfor %}
+        </fieldset>
+        <label for="due_date">Needed by</label>
+        <input id="due_date" name="due_date" type="date" min="{{ earliest }}" required>
+        <button class="secondary" type="submit">Send repeat inquiry</button>
+      </form>
+    </div>
+    {% endif %}
+    {% if report.status == 'cancelled' %}
+    <div class="panel-section">
+      <h2>Closed</h2>
+      <p class="meta">No actions are available on a cancelled case.</p>
+    </div>
+    {% endif %}
   </section>
 </div>
+
+<form class="outcome" method="post" action="{{ url_for('outcome', commission_id=report.commission_id) }}">
+  <input type="hidden" name="csrf" value="{{ csrf }}">
+  <input type="hidden" name="payment" value="none">
+  <input type="hidden" name="fulfillment" value="none">
+  <button class="secondary" type="submit">Record payment and fulfillment as none</button>
+</form>
 {% endblock %}

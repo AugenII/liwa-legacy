@@ -3,15 +3,14 @@
 {% block main %}
 <div class="layout">
   <section>
+    <p class="meta">Synthetic ledger</p>
     <h1>Sign the demo ledger</h1>
-    <p class="lede">Two fictional accounts. The word demo is the password, printed here because it is not a secret.</p>
-    <div class="mark" aria-hidden="true">
-      {% for _ in range(18) %}<i></i>{% endfor %}
-    </div>
-    <p class="caption">Abstract fiber mark drawn for this demo. Not a traditional pattern.</p>
+    <p class="lede">Pick either role to walk through a request, quote, and acceptance.</p>
+    {% with active_dye='undyed' %}{% include "_pouch.html" %}{% endwith %}
   </section>
   <section class="panel">
     {% if error %}<p class="alert" role="alert">{{ error }}</p>{% endif %}
+    <h2>Demo accounts</h2>
     <dl class="cred">
       <dt>Visitor</dt><dd>visitor / demo</dd>
       <dt>Maker</dt><dd>maker / demo</dd>
@@ -19,7 +18,7 @@
     <form method="post" action="{{ url_for('login') }}">
       <input type="hidden" name="csrf" value="{{ csrf }}">
       <label for="username">Username</label>
-      <input id="username" name="username" autocomplete="off" required>
+      <input id="username" name="username" autocomplete="off" placeholder="visitor or maker" required>
       <label for="password">Password</label>
       <input id="password" name="password" type="text" value="demo" autocomplete="off" required>
       <button type="submit">Enter</button>

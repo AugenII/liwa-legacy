@@ -1,0 +1,26 @@
+{% extends "base.html" %}
+{% block title %}{% if missing %}Not found{% else %}Not available{% endif %} · Liwa Legacy{% endblock %}
+{% block main %}
+{% if missing %}
+<h1>That page is not here</h1>
+<p class="lede">The case or address is not in this ledger.</p>
+{% elif current_user and current_user.role == 'artisan' %}
+<h1>This page is for the visitor</h1>
+<p class="lede">Requests are filed from the craft, on the visitor account.</p>
+{% elif current_user and current_user.role == 'visitor' %}
+<h1>This page is for the maker</h1>
+<p class="lede">The ledger belongs to the maker account.</p>
+{% else %}
+<h1>Sign in to continue</h1>
+<p class="lede">This page needs one of the demo accounts.</p>
+{% endif %}
+<p>
+{% if current_user and current_user.role == 'artisan' %}
+<a class="button" href="{{ url_for('dashboard') }}">Back to the ledger</a>
+{% elif current_user %}
+<a class="button" href="{{ url_for('craft') }}">Back to the craft</a>
+{% else %}
+<a class="button" href="{{ url_for('login') }}">Sign in</a>
+{% endif %}
+</p>
+{% endblock %}

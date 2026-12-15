@@ -1,9 +1,9 @@
 {% extends "base.html" %}
 {% block title %}Evidence · Liwa Legacy{% endblock %}
 {% block main %}
-<p class="meta">Maker evidence · fictional Artisan A</p>
+<p class="meta">Artisan A · Liwa</p>
 <h1>Case ledger</h1>
-<p class="lede">Inquiry, quote, acceptance, payment, and fulfillment stay in separate columns. A quote is not revenue. Acceptance in this demo is simulated.</p>
+<p class="lede">Inquiry, quote, acceptance, payment, and fulfillment stay in separate columns. A quote is not revenue.</p>
 <div class="tally">
   <p><strong>{{ batch.capacity }}</strong><span>Capacity</span></p>
   <p><strong>{{ batch.committed_quantity }}</strong><span>Reserved</span></p>
@@ -16,10 +16,12 @@
   {% endfor %}
 </p>
 {% endif %}
+<div class="ledger-wrap">
 <table class="ledger">
   <thead>
     <tr>
       <th>Case</th>
+      <th>Status</th>
       <th>Inquiry</th>
       <th>Quote</th>
       <th>Acceptance</th>
@@ -31,20 +33,24 @@
     {% for report in reports %}
     <tr>
       <td>
-        <a href="{{ url_for('commission', commission_id=report.commission_id) }}">{{ report.commission_id }}</a>
-        <span class="meta">synthetic case · {{ report.origin }} · {{ report.option }}</span>
+        <a href="{{ url_for('commission', commission_id=report.commission_id) }}">Case {{ report.commission_id }}</a>
+        <span class="meta">{{ report.origin }} · {{ report.option }}</span>
+        {% if report.status in ('inquiry', 'quoted', 'revision_requested') and report.inquiry_quantity > remaining %}
+        <span class="meta over">Exceeds the {{ remaining|units }} left</span>
+        {% endif %}
       </td>
-      <td>{{ report.inquiry_quantity }} units</td>
+      <td><span class="badge badge-{{ report.status }}">{{ report.status|status_label }}</span></td>
+      <td>{{ report.inquiry_quantity|units }}</td>
       <td>
         {% if report.current_quote_total_fils %}
-        V{{ report.current_quote_version }} · {{ report.current_quote_total_fils }} fils
+        V{{ report.current_quote_version }} · {{ report.current_quote_total_fils|aed }}
         {% else %}
         none
         {% endif %}
       </td>
       <td>
         {% if report.accepted and report.acceptance_total_fils %}
-        {{ report.acceptance_total_fils }} fils, simulated
+        {{ report.acceptance_total_fils|aed }}, simulated
         {% elif report.accepted %}
         reserved, simulated
         {% else %}
@@ -57,6 +63,7 @@
     {% endfor %}
   </tbody>
 </table>
+</div>
 <p class="legend">Inquiry is demand only. A quote is a proposal, not revenue. Acceptance here is simulated. Payment and fulfillment stay none. No income is claimed. Buyer names are omitted from this ledger.</p>
 {% if error %}<p class="alert" role="alert">{{ error }}</p>{% endif %}
 <h2>Maker review</h2>
@@ -81,13 +88,13 @@
 <p class="meta">No draft is waiting. Quotes are still issued on the case page.</p>
 {% endfor %}
 {% if runs %}
-<h2>Agent runs</h2>
+<h2>Past runs</h2>
 <ul class="history">
   {% for run in runs %}
   <li>{{ run.type }} · {{ run.mode }} · {{ run.status }}{% if run.latency_ms is not none %} · {{ run.latency_ms }} ms{% endif %}{% if run.model %} · {{ run.model }}{% endif %}</li>
   {% endfor %}
 </ul>
-<p class="meta">Mode names the path that ran. A model name appears only when a live call returned usable questions. Effort saved is not measured.</p>
+<p class="meta">Each line is a finished run. The status is what that run recorded. A model name appears only when a live call returned usable questions.</p>
 {% endif %}
 <p class="meta">{{ consent_note }}</p>
 {% endblock %}

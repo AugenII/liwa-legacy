@@ -20,6 +20,7 @@ from app import (
     connect,
     create_app,
     evidence,
+    format_aed,
     init_db,
     inquiry_fallback,
     issue_quote,
@@ -28,7 +29,10 @@ from app import (
     request_revision,
     seed_demo,
     serve_kwargs,
+    shown_date,
     submit_request,
+    tidy_units,
+    units,
 )
 
 TODAY = dt.date(2026, 12, 10)
@@ -636,7 +640,7 @@ def test_http_request_quote_accept_and_repeat(tmp_path):
         follow_redirects=True,
     )
     assert quoted.status_code == 200
-    assert b"45000" in quoted.data
+    assert b"AED 450" in quoted.data
     maker_accept = client.post(
         location + "/accept",
         data={"csrf": _csrf(quoted.data), "version": "1"},
@@ -694,7 +698,7 @@ def test_http_request_quote_accept_and_repeat(tmp_path):
     assert dashboard.status_code == 200
     body = dashboard.data.decode()
     assert "Synthetic" in body
-    assert "45000" in body
+    assert "AED 450" in body
     assert "Inquiry" in body
     assert "Quote" in body
     assert "Acceptance" in body
@@ -833,9 +837,9 @@ def test_visitor_inquiry_page_tells_them_to_switch_to_the_maker(tmp_path):
         follow_redirects=True,
     )
     body = sent.data.decode()
-    assert "sign in as maker / demo" in body
+    assert "Continue as maker" in body
     assert "Nothing is reserved" in body
-    assert "You type the price" in body
+    assert "The maker types the price" in body
 
 
 def test_repeat_form_uses_approved_dyes_and_a_minimum_date(tmp_path):
@@ -908,6 +912,78 @@ def test_dashboard_draws_the_opening_weave(tmp_path):
     page = client.get("/dashboard").get_data(as_text=True)
     assert page.count('class="held"') == 2
     assert page.count('class="open"') == 6
+
+
+def test_display_units_dirhams_and_dates():
+    assert units(1) == "1 unit"
+    assert units(4) == "4 units"
+    assert format_aed(1900) == "AED 19"
+    assert format_aed(45000) == "AED 450"
+    assert format_aed(15050) == "AED 150.50"
+    assert shown_date("2026-12-15") == "15 Dec 2026"
+    assert shown_date("2026-12-10T09:44:19") == "10 Dec 2026, 09:44"
+    assert tidy_units("Inquiry for 1 units, due 2027-04-15, and 11 units.") == (
+        "Inquiry for 1 unit, due 15 Apr 2027, and 11 units."
+    )
+    assert tidy_units("1900 fils per unit, 1900 fils total.") == (
+        "AED 19 per unit, AED 19 total."
+    )
+
+
+def test_switch_returns_to_the_case_and_rejects_an_open_redirect(tmp_path):
+    app = create_app(tmp_path / "http.sqlite")
+    client = app.test_client()
+    _login(client, "visitor")
+    due = (dt.date.today() + dt.timedelta(days=21)).isoformat()
+    form = client.get("/request")
+    created = client.post(
+        "/request",
+        data={
+            "csrf": _csrf(form.data),
+            "quantity": "3",
+            "option": "indigo",
+            "due_date": due,
+        },
+        follow_redirects=False,
+    )
+    location = created.headers["Location"]
+    switched = client.post(
+        "/switch",
+        data={"csrf": _csrf(client.get(location).data), "next": location},
+        follow_redirects=False,
+    )
+    assert switched.status_code == 302
+    assert switched.headers["Location"] == location
+    page = client.get(location).get_data(as_text=True)
+    assert "Issue a quote" in page
+    bounced = client.post(
+        "/switch",
+        data={
+            "csrf": _csrf(client.get(location).data),
+            "next": "https://evil.example/phish",
+        },
+        follow_redirects=False,
+    )
+    assert bounced.headers["Location"].startswith("/")
+    assert "evil.example" not in bounced.headers["Location"]
+
+
+def test_wrong_role_stays_in_the_sheet(tmp_path):
+    app = create_app(tmp_path / "http.sqlite")
+    client = app.test_client()
+    _login(client, "visitor")
+    denied = client.get("/dashboard")
+    assert denied.status_code == 403
+    body = denied.get_data(as_text=True)
+    assert "Liwa" in body
+    assert "ledger" in body
+    assert "You don't have the permission" not in body
+    _login(client, "maker")
+    blocked = client.get("/request")
+    assert blocked.status_code == 403
+    text = blocked.get_data(as_text=True)
+    assert "visitor" in text
+    assert "You don't have the permission" not in text
 
 
 def test_motion_respects_reduced_motion():

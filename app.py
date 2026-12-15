@@ -11,12 +11,23 @@ import datetime as dt
 import hashlib
 import json
 import os
+import re
 import secrets
 import sqlite3
 import sys
 from pathlib import Path
 
-from flask import Flask, abort, g, redirect, render_template, request, session, url_for
+from flask import (
+    Flask,
+    abort,
+    g,
+    redirect,
+    render_template,
+    request,
+    send_from_directory,
+    session,
+    url_for,
+)
 
 from ai_draft import BANNED_INQUIRY, INQUIRY_SYSTEM, draft_text
 
@@ -315,6 +326,67 @@ def _as_date(value):
     raise DecisionError("That date is not a real calendar date.")
 
 
+def units(count):
+    count = int(count)
+    noun = "unit" if abs(count) == 1 else "units"
+    return f"{count} {noun}"
+
+
+def format_aed(fils):
+    fils = int(fils)
+    sign = "-" if fils < 0 else ""
+    dirhams, sub = divmod(abs(fils), 100)
+    if sub:
+        return f"{sign}AED {dirhams}.{sub:02d}"
+    return f"{sign}AED {dirhams}"
+
+
+def shown_date(value):
+    if value is None or value == "":
+        return ""
+    text = value.isoformat() if isinstance(value, (dt.date, dt.datetime)) else str(value)
+    if "T" in text:
+        stamp = dt.datetime.fromisoformat(text)
+        return f"{stamp.day} {stamp.strftime('%b %Y, %H:%M')}"
+    day = dt.date.fromisoformat(text[:10])
+    return f"{day.day} {day.strftime('%b %Y')}"
+
+
+_ONE_UNIT = re.compile(r"\b1 units\b")
+_ISO_DAY = re.compile(r"\b(\d{4})-(\d{2})-(\d{2})\b")
+_FILS = re.compile(r"\b(\d+) fils\b")
+
+
+def tidy_units(text):
+    # ponytail: rewrites stored event sentences. Ceiling: a fils count inside
+    # a word, or a date that is not YYYY-MM-DD, stays as written.
+    text = _ONE_UNIT.sub("1 unit", text or "")
+
+    def as_day(match):
+        try:
+            return shown_date("-".join(match.groups()))
+        except ValueError:
+            return match.group(0)
+
+    text = _ISO_DAY.sub(as_day, text)
+    return _FILS.sub(lambda match: format_aed(int(match.group(1))), text)
+
+
+def status_label(value):
+    return str(value).replace("_", " ").capitalize()
+
+
+def _safe_next(value):
+    if (
+        not isinstance(value, str)
+        or not value.startswith("/")
+        or value.startswith("//")
+        or "\\" in value
+    ):
+        return url_for("craft")
+    return value
+
+
 def _whole_number(value, label, allow_zero=False):
     if isinstance(value, bool) or not isinstance(value, int):
         raise DecisionError(f"{label} must be a whole number.")
@@ -611,7 +683,9 @@ def submit_request(
                 "Synthetic record. Payment and fulfillment are empty.",
             ),
         )
-        detail = f"Inquiry for {quantity} units, option {option}, due {due.isoformat()}."
+        detail = (
+            f"Inquiry for {units(quantity)}, option {option}, due {shown_date(due)}."
+        )
         if parent_id:
             detail = f"Repeat of commission {parent_id}. " + detail + " Not accepted."
         cleaned = " ".join((note or "").split())
@@ -723,7 +797,8 @@ def issue_quote(
             commission_id,
             artisan_user_id,
             "quote_issued",
-            f"Version {version} at {unit_price_fils} fils per unit, {total} fils total. Not revenue.",
+            f"Version {version} at {format_aed(unit_price_fils)} per unit, "
+            f"{format_aed(total)} total. Not revenue.",
         )
         return {
             "version": version,
@@ -797,7 +872,7 @@ def accept_quote(conn, *, buyer_id, commission_id, version, today):
             commission_id,
             buyer_id,
             "quote_accepted",
-            f"Version {version} reserved {case['quantity']} units. Simulated acceptance, not a payment.",
+            f"Version {version} reserved {units(case['quantity'])}. Simulated acceptance, not a payment.",
         )
 
 
@@ -1027,6 +1102,24 @@ def create_app(db_path=None):
     def inject():
         return {"csrf": session.get("csrf", ""), "current_user": getattr(g, "user", None)}
 
+    app.jinja_env.filters["units"] = units
+    app.jinja_env.filters["aed"] = format_aed
+    app.jinja_env.filters["shown"] = shown_date
+    app.jinja_env.filters["tidy"] = tidy_units
+    app.jinja_env.filters["status_label"] = status_label
+
+    @app.errorhandler(403)
+    def forbidden(_exc):
+        return render_template("denied.html"), 403
+
+    @app.errorhandler(404)
+    def missing(_exc):
+        return render_template("denied.html", missing=True), 404
+
+    @app.get("/favicon.ico")
+    def favicon():
+        return send_from_directory(app.static_folder, "favicon.svg", mimetype="image/svg+xml")
+
     def render_case(commission_id, error=None, code=200):
         row = _case(g.db, commission_id)
         if row is None:
@@ -1098,6 +1191,23 @@ def create_app(db_path=None):
     def logout():
         session.clear()
         return redirect(url_for("login"))
+
+    @app.post("/switch")
+    def switch_role():
+        if g.user is None or g.user["username"] not in ("maker", "visitor"):
+            abort(403)
+        other = "visitor" if g.user["role"] == "artisan" else "maker"
+        user = g.db.execute(
+            "SELECT * FROM users WHERE username = ? AND can_login = 1",
+            (other,),
+        ).fetchone()
+        if user is None or not check_password(user["password"], DEMO_PASSWORD):
+            abort(403)
+        nxt = _safe_next(request.form.get("next", ""))
+        session.clear()
+        session["user_id"] = user["id"]
+        session["csrf"] = secrets.token_hex(16)
+        return redirect(nxt)
 
     @app.get("/craft")
     def craft():
@@ -1235,16 +1345,27 @@ def create_app(db_path=None):
             abort(403)
         # ponytail: the form takes whole dirhams and stores fils as aed * 100.
         # Ceiling: no fractional dirham. A fils field would lift it.
+        # Capacity and lead time stay off the form. A posted value still applies.
         try:
-            capacity = int(request.form["capacity"])
-            lead = int(request.form["lead_time_days"])
             price = int(request.form["unit_price_aed"])
             if price <= 0:
                 raise ValueError
         except (KeyError, ValueError):
+            return render_case(commission_id, "Enter a whole dirham price.", 400)
+
+        def blank_int(name):
+            raw = request.form.get(name, "")
+            if raw == "":
+                return None
+            return int(raw)
+
+        try:
+            capacity = blank_int("capacity")
+            lead = blank_int("lead_time_days")
+        except ValueError:
             return render_case(
                 commission_id,
-                "Enter capacity, lead time, and a whole dirham price.",
+                "Capacity and lead time must be whole numbers.",
                 400,
             )
         try:

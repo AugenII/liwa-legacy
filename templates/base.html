@@ -4,6 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>{% block title %}Liwa Legacy{% endblock %}</title>
+  <link rel="icon" href="{{ url_for('static', filename='favicon.svg') }}" type="image/svg+xml">
   <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
 </head>
 <body>
@@ -15,14 +16,21 @@
     </aside>
     <div class="sheet">
       <header class="top">
-        <p class="kicker">Synthetic ledger · not a real order</p>
+        <p class="kicker">
+          {% if request.endpoint == 'dashboard' %}Case ledger
+          {% elif request.endpoint == 'request_page' %}New request
+          {% elif request.endpoint == 'commission' %}Case
+          {% elif request.endpoint == 'login' %}Sign in
+          {% else %}The pouch
+          {% endif %}
+        </p>
         <nav class="nav">
-          <a href="{{ url_for('craft') }}">Craft</a>
+          <a href="{{ url_for('craft') }}" {% if request.endpoint == 'craft' %}aria-current="page"{% endif %}>Craft</a>
           {% if current_user and current_user.role == 'artisan' %}
-          <a href="{{ url_for('dashboard') }}">Dashboard</a>
+          <a href="{{ url_for('dashboard') }}" {% if request.endpoint == 'dashboard' %}aria-current="page"{% endif %}>Dashboard</a>
           {% endif %}
           {% if current_user and current_user.role == 'visitor' %}
-          <a href="{{ url_for('request_page') }}">Request</a>
+          <a href="{{ url_for('request_page') }}" {% if request.endpoint == 'request_page' %}aria-current="page"{% endif %}>Request</a>
           {% endif %}
           {% if current_user %}
           <form method="post" action="{{ url_for('logout') }}">
@@ -30,7 +38,7 @@
             <button class="quiet" type="submit">Sign out</button>
           </form>
           {% else %}
-          <a href="{{ url_for('login') }}">Sign in</a>
+          <a href="{{ url_for('login') }}" {% if request.endpoint == 'login' %}aria-current="page"{% endif %}>Sign in</a>
           {% endif %}
         </nav>
       </header>

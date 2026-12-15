@@ -3,9 +3,15 @@
 {% block main %}
 <div class="layout">
   <section>
-    <p class="meta">Visitor request · not reserved yet</p>
-    <h1>{{ product.name }}</h1>
-    <p class="lede">Ask for a quantity, one approved dye, and a date the current lead time can meet. An invalid request is refused. Nothing is held until you later accept a quote.</p>
+    <p class="meta">Step 1 of 3 · Not reserved yet</p>
+    <h1>Request a pouch</h1>
+    <p class="lede">Choose a dye, quantity, and date the workshop lead time can meet. Nothing is held until you accept a quote.</p>
+    <div class="spec-strip">
+      <div class="spec-card"><strong>{{ remaining }} of {{ product.capacity }}</strong><span>Batch left</span></div>
+      <div class="spec-card"><strong>{{ product.lead_time_days }} days</strong><span>Lead time</span></div>
+      <div class="spec-card"><strong>{{ earliest|shown }}</strong><span>Earliest date</span></div>
+    </div>
+    {% with active_dye=(selected_option or 'undyed') %}{% include "_pouch.html" %}{% endwith %}
   </section>
   <section class="panel">
     {% if error %}<p class="alert" role="alert">{{ error }}</p>{% endif %}
@@ -19,34 +25,55 @@
       </ul>
     </div>
     {% endif %}
-    <form method="post" action="{{ url_for('request_page') }}">
-      <input type="hidden" name="csrf" value="{{ csrf }}">
-      <label for="free_text">Describe the request</label>
-      <textarea id="free_text" name="free_text" rows="3"></textarea>
-      <button type="submit" name="intent" value="interpret">Read the sentence</button>
-    </form>
-    <form method="post" action="{{ url_for('request_page') }}">
-      <input type="hidden" name="csrf" value="{{ csrf }}">
-      <label for="quantity">Quantity</label>
-      <input id="quantity" name="quantity" inputmode="numeric" value="{{ quantity or '' }}" required>
-      <fieldset class="dyes">
-        <legend>Approved dye</legend>
-        {% for option in options %}
-        <label class="dye">
-          <input type="radio" name="option" value="{{ option }}" {% if selected_option == option %}checked{% endif %} {% if loop.first %}required{% endif %}>
-          <span class="chip {{ option }}"></span>
-          <span>{{ option }}</span>
-        </label>
-        {% endfor %}
-      </fieldset>
-      <label for="due_date">Needed by</label>
-      <input id="due_date" name="due_date" type="date" min="{{ earliest }}" value="{{ due_date or '' }}" required>
-      <label for="visitor_note">What you are asking</label>
-      <textarea id="visitor_note" name="visitor_note" rows="3">{{ note or '' }}</textarea>
-      <button type="submit" name="intent" value="draft">Draft the sentence</button>
-      <button type="submit" name="intent" value="send">Send inquiry</button>
-    </form>
-    <p class="meta">Lead time is {{ product.lead_time_days }} calendar days. Earliest feasible date is {{ earliest }}. Remaining synthetic capacity is {{ remaining }}.</p>
+    <div class="panel-section">
+      <h2>Optional shortcut</h2>
+      <p class="meta">Paste a plain sentence to pre-fill the fields below. It will not send the request.</p>
+      <form method="post" action="{{ url_for('request_page') }}">
+        <input type="hidden" name="csrf" value="{{ csrf }}">
+        <label for="free_text">Describe the request</label>
+        <textarea id="free_text" name="free_text" rows="2" placeholder="e.g. 2 indigo pouches for 2027-01-15"></textarea>
+        <button class="secondary" type="submit" name="intent" value="interpret">Read the sentence</button>
+      </form>
+    </div>
+    <div class="panel-section">
+      <h2>Request details</h2>
+      <form method="post" action="{{ url_for('request_page') }}">
+        <input type="hidden" name="csrf" value="{{ csrf }}">
+        <label for="quantity">Quantity</label>
+        <input id="quantity" name="quantity" inputmode="numeric" value="{{ quantity or '' }}" placeholder="Whole number, e.g. 1" required>
+        <fieldset class="dyes">
+          <legend>Approved dye</legend>
+          {% for option in options %}
+          <label class="dye">
+            <input type="radio" name="option" value="{{ option }}" {% if selected_option == option %}checked{% endif %} {% if loop.first %}required{% endif %}>
+            <span class="chip {{ option }}"></span>
+            <span>{{ option }}</span>
+          </label>
+          {% endfor %}
+        </fieldset>
+        <label for="due_date">Needed by</label>
+        <input id="due_date" name="due_date" type="date" min="{{ earliest }}" value="{{ due_date or '' }}" required>
+        <label for="visitor_note">Note to maker</label>
+        <textarea id="visitor_note" name="visitor_note" rows="3" placeholder="Optional note about your request">{{ note or '' }}</textarea>
+        <div class="actions">
+          <button class="secondary" type="submit" name="intent" value="draft">Draft the sentence</button>
+          <button type="submit" name="intent" value="send">Send inquiry</button>
+        </div>
+      </form>
+    </div>
   </section>
 </div>
+<script>
+(() => {
+  const stage = document.querySelector(".pouch-stage");
+  const label = document.querySelector("[data-dye-label]");
+  document.querySelectorAll('.dyes input[type="radio"]').forEach((radio) => {
+    radio.addEventListener("change", () => {
+      if (!radio.checked) return;
+      stage.dataset.dye = radio.value;
+      if (label) label.textContent = radio.value.charAt(0).toUpperCase() + radio.value.slice(1) + " palm weave";
+    });
+  });
+})();
+</script>
 {% endblock %}
