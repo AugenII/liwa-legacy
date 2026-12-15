@@ -13,6 +13,7 @@ import json
 import os
 import secrets
 import sqlite3
+import sys
 from pathlib import Path
 
 from flask import Flask, abort, g, redirect, render_template, request, session, url_for
@@ -21,6 +22,30 @@ from ai_draft import BANNED_INQUIRY, INQUIRY_SYSTEM, draft_text
 
 ROOT = Path(__file__).resolve().parent
 DEFAULT_DB = ROOT / "data" / "synthetic_demo.sqlite"
+
+
+def load_local_env(path=None):
+    """Read KEY=VALUE from .env. A variable already set in the process wins."""
+    env_path = Path(path) if path else ROOT / ".env"
+    if not env_path.is_file():
+        return
+    for raw in env_path.read_text(encoding="utf-8").splitlines():
+        line = raw.strip()
+        if not line or line.startswith("#") or "=" not in line:
+            continue
+        key, _, value = line.partition("=")
+        key = key.strip()
+        if not key or key in os.environ:
+            continue
+        value = value.strip()
+        if len(value) >= 2 and value[0] == value[-1] and value[0] in "\"'":
+            value = value[1:-1]
+        os.environ[key] = value
+
+
+# pytest imports this module and sets its own env. Do not overlay .env there.
+if "pytest" not in sys.modules:
+    load_local_env()
 # ponytail: demo passwords are the public word "demo", compared in plaintext.
 # Ceiling: a synthetic login only. Do not reuse this for a real person.
 DEMO_PASSWORD = "demo"

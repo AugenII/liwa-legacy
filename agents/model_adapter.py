@@ -51,10 +51,11 @@ class _Live:
         self.budget = budget
 
     def complete(self, *, system, user):
+        # GPT-6 Luna defaults reasoning.effort to medium and rejects temperature 0.
+        # Omit it. Ceiling: a non-reasoning model that needs temperature 0 wants its own body.
         payload = json.dumps(
             {
                 "model": self.model,
-                "temperature": 0,
                 "messages": [
                     {"role": "system", "content": system},
                     {"role": "user", "content": user},
@@ -97,7 +98,13 @@ def _validated(body, budget):
     if isinstance(tokens, int) and tokens > budget:
         return "budget"
     content = body["choices"][0]["message"]["content"]
-    parsed = json.loads(content) if isinstance(content, str) else content
+    if isinstance(content, str):
+        try:
+            parsed = json.loads(content)
+        except ValueError:
+            return None
+    else:
+        parsed = content
     if not isinstance(parsed, dict):
         return None
     questions = parsed.get("questions")

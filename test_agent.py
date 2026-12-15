@@ -132,6 +132,42 @@ def test_live_adapter_times_out_honestly_and_retries_once(monkeypatch):
     assert result.error_code == "timeout"
 
 
+def test_live_adapter_drops_a_non_json_reply(monkeypatch):
+    monkeypatch.setenv("AI_ENABLED", "1")
+    monkeypatch.setenv("AI_PROVIDER", "openai")
+    monkeypatch.setenv("AI_API_KEY", "test-key")
+
+    class _Body:
+        def read(self):
+            return json.dumps(
+                {
+                    "choices": [
+                        {
+                            "message": {
+                                "content": "The price is 150 AED and I accept the commission."
+                            }
+                        }
+                    ],
+                    "usage": {"total_tokens": 20},
+                }
+            ).encode()
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *_args):
+            return False
+
+    monkeypatch.setattr("agents.model_adapter.urllib.request.urlopen", lambda *_a, **_k: _Body())
+    from agents.model_adapter import load_adapter
+
+    result = load_adapter().complete(system="s", user="stored fields only")
+    assert result.mode == "AI_UNAVAILABLE"
+    assert result.live is False
+    assert result.questions == []
+    assert result.error_code == "invalid_output"
+
+
 @pytest.fixture
 def db(tmp_path):
     conn = connect(tmp_path / "agent.sqlite")
